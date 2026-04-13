@@ -131,7 +131,7 @@ class SLDConverterApp:
 
         # Speed control
         ttk.Label(nav_frame, text="FPS:").pack(side=tk.LEFT, padx=(8, 2))
-        self.fps_var = tk.IntVar(value=10)
+        self.fps_var = tk.IntVar(value=30)
         fps_spin = ttk.Spinbox(nav_frame, from_=1, to=60, textvariable=self.fps_var, width=4)
         fps_spin.pack(side=tk.LEFT)
 
