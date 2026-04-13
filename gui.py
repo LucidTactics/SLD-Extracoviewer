@@ -148,10 +148,14 @@ class SLDConverterApp:
         export_frame = ttk.Frame(controls)
         export_frame.pack(side=tk.RIGHT)
 
-        ttk.Button(export_frame, text="Export Current Frame",
+        ttk.Button(export_frame, text="Export Frame",
                    command=self._export_current_frame).pack(side=tk.LEFT, padx=2)
-        ttk.Button(export_frame, text="Export All Frames…",
+        ttk.Button(export_frame, text="Export All…",
                    command=self._export_all).pack(side=tk.LEFT, padx=2)
+        ttk.Button(export_frame, text="Spritesheet…",
+                   command=self._export_spritesheet).pack(side=tk.LEFT, padx=2)
+        ttk.Button(export_frame, text="GIF…",
+                   command=self._export_gif).pack(side=tk.LEFT, padx=2)
 
     # ------------------------------------------------------------------
     # File navigation
@@ -445,6 +449,129 @@ class SLDConverterApp:
                                 f"Exported {len(exported)} images to:\n{out_dir}")
         except Exception as e:
             messagebox.showerror("Export error", f"Failed to export:\n{e}")
+
+    def _export_spritesheet(self):
+        if not self.current_sld:
+            messagebox.showinfo("No file", "Load an SLD file first.")
+            return
+
+        layer = self.current_layer
+        frames_imgs = []
+        for f in self.current_sld.frames:
+            img = frame_to_image(f, layer)
+            if img is not None:
+                frames_imgs.append(img)
+
+        if not frames_imgs:
+            messagebox.showinfo("No data", f"No '{layer}' layer frames found.")
+            return
+
+        # Calculate grid layout — try to keep it roughly square
+        import math
+        count = len(frames_imgs)
+        fw, fh = frames_imgs[0].size
+        cols = math.ceil(math.sqrt(count))
+        rows = math.ceil(count / cols)
+
+        # Build the spritesheet
+        mode = frames_imgs[0].mode
+        sheet = Image.new(mode, (cols * fw, rows * fh), (0,) * len(mode))
+        for i, img in enumerate(frames_imgs):
+            col = i % cols
+            row = i // cols
+            sheet.paste(img, (col * fw, row * fh))
+
+        stem = self.current_path.stem if self.current_path else "spritesheet"
+        default_name = f"{stem}_{layer}_spritesheet.png"
+        path = filedialog.asksaveasfilename(
+            defaultextension=".png",
+            filetypes=[("PNG", "*.png"), ("All files", "*.*")],
+            initialfile=default_name)
+        if path:
+            sheet.save(path)
+            messagebox.showinfo("Exported",
+                                f"Spritesheet saved ({cols}x{rows} grid, {count} frames):\n{path}")
+
+    def _export_gif(self):
+        if not self.current_sld:
+            messagebox.showinfo("No file", "Load an SLD file first.")
+            return
+
+        layer = self.current_layer
+        frames_imgs = []
+        for f in self.current_sld.frames:
+            img = frame_to_image(f, layer)
+            if img is not None:
+                frames_imgs.append(img)
+
+        if not frames_imgs:
+            messagebox.showinfo("No data", f"No '{layer}' layer frames found.")
+            return
+
+        # Prompt for FPS
+        fps_dlg = tk.Toplevel(self.root)
+        fps_dlg.title("GIF Export — Framerate")
+        fps_dlg.geometry("300x120")
+        fps_dlg.resizable(False, False)
+        fps_dlg.transient(self.root)
+        fps_dlg.grab_set()
+
+        ttk.Label(fps_dlg, text="Frames per second:").pack(pady=(16, 4))
+        fps_var = tk.IntVar(value=self.fps_var.get())
+        fps_spin = ttk.Spinbox(fps_dlg, from_=1, to=60, textvariable=fps_var, width=6)
+        fps_spin.pack()
+
+        result = {'confirmed': False}
+
+        def on_ok():
+            result['confirmed'] = True
+            fps_dlg.destroy()
+
+        ttk.Button(fps_dlg, text="Export", command=on_ok).pack(pady=(12, 0))
+        self.root.wait_window(fps_dlg)
+
+        if not result['confirmed']:
+            return
+
+        fps = max(1, fps_var.get())
+        duration_ms = max(10, 1000 // fps)  # GIF minimum is ~10ms per frame
+
+        stem = self.current_path.stem if self.current_path else "animation"
+        default_name = f"{stem}_{layer}.gif"
+        path = filedialog.asksaveasfilename(
+            defaultextension=".gif",
+            filetypes=[("GIF", "*.gif"), ("All files", "*.*")],
+            initialfile=default_name)
+        if not path:
+            return
+
+        # Convert frames for GIF (needs RGBA -> P with transparency)
+        gif_frames = []
+        for img in frames_imgs:
+            if img.mode == 'RGBA':
+                # Composite onto transparent-friendly background for GIF
+                gif_frame = Image.new('RGBA', img.size, (0, 0, 0, 0))
+                gif_frame.paste(img, (0, 0), img)
+                gif_frames.append(gif_frame)
+            elif img.mode == 'L':
+                gif_frames.append(img.convert('RGBA'))
+            else:
+                gif_frames.append(img)
+
+        try:
+            gif_frames[0].save(
+                path,
+                save_all=True,
+                append_images=gif_frames[1:],
+                duration=duration_ms,
+                loop=0,
+                disposal=2,
+                transparency=0,
+            )
+            messagebox.showinfo("Exported",
+                                f"GIF saved ({len(gif_frames)} frames, {fps} FPS):\n{path}")
+        except Exception as e:
+            messagebox.showerror("Export error", f"Failed to export GIF:\n{e}")
 
 
 def run():
